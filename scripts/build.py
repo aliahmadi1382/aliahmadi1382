@@ -360,6 +360,64 @@ def hero(data, mode, day, mobile):
 
 
 # ---------------------------------------------------------------- the year as a ridge
+def trek(xs, ys):
+    """Times the walk by slope: strolls the flat, hauls itself uphill step by step, trots down.
+
+    Returns the total seconds, position keys (t, x, y), one (start, end, angle, climbing)
+    per week-to-week leg, and the moment each leg is half done.
+    """
+    beat = .6  # one stride; every duration is a multiple of half a beat so the legs stay in step
+    t, keys, legs, mids = 0, [(0, xs[0], ys[0])], [], []
+    for i in range(len(xs) - 1):
+        dx, rise = xs[i + 1] - xs[i], ys[i] - ys[i + 1]
+        angle, start = math.degrees(math.atan2(rise, dx)), t
+        climbing = rise > 5
+        if climbing:
+            n = max(2, round(math.hypot(dx, rise) / 8))
+            for k in range(1, n + 1):  # heave up, then hang there for a breath
+                x, y = xs[i] + dx * k / n, ys[i] - rise * k / n
+                keys += [(t + beat * .45, x, y), (t + beat, x, y)]
+                t += beat
+        else:
+            t += beat if rise > -5 else max(beat, round(math.hypot(dx, rise) / 45 / .3) * .3)
+            keys.append((t, xs[i + 1], ys[i + 1]))
+        legs.append((start, t, angle, climbing))
+        mids.append((start + t) / 2)
+        if climbing and (i + 2 == len(xs) or ys[i + 2] > ys[i + 1]):  # catch a breath on top
+            t += 2 * beat
+            keys.append((t, xs[i + 1], ys[i + 1]))
+    t += 2 * beat
+    keys.append((t, xs[-1], ys[-1]))
+    return t, keys, legs, mids
+
+
+def climber(t):
+    """Two poses, two frames each. Drawn on level ground facing right; the slope tilts them."""
+    def limb(*pts):
+        return '<polyline points="' + " ".join(f"{x},{y}" for x, y in pts) + '"/>'
+
+    def frame(cls, limbs, head, pack, lamp):
+        return (f'<g class="{cls}"><g fill="none" stroke="{t["ink"]}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">'
+                f'{"".join(limb(*pts) for pts in limbs)}</g><circle cx="{head[0]}" cy="{head[1]}" r="2.5" fill="{t["ink"]}"/>'
+                f'<rect {pack} rx="1" fill="{t["accent"]}"/><rect x="{lamp[0]}" y="{lamp[1]}" width="{lamp[2]}" height="{lamp[2]}" rx=".8" fill="{t["warm"]}"/></g>')
+
+    upright = 'x="-4.4" y="-14" width="3.8" height="6.5"'
+    walk = (frame("fa", [[(0, -7.5), (.8, -13)], [(0, -7.5), (-1.5, -4), (-4, -1)], [(0, -7.5), (2.2, -4), (3.6, -1)], [(.8, -12.4), (5, -9.5)]],
+                  (1.6, -16.6), upright, (4, -9.4, 3.4))
+            + frame("fb", [[(0, -7.5), (.8, -13)], [(0, -7.5), (.4, -4), (-1, -1)], [(0, -7.5), (1.6, -4), (1, -1)], [(.8, -12.4), (5, -9)]],
+                    (1.6, -16.6), upright, (4, -8.9, 3.4)))
+    # bent double: one frame reaches, the other pulls the body up to the hands
+    climb = (frame("fa", [[(-4, -6), (4, -8.6)], [(-4, -6), (-6.5, -4), (-10, -1)], [(-4, -6), (-.5, -4.6), (-3, -1)],
+                          [(4, -8.6), (9, -6.5), (12.5, -1)], [(4, -8.6), (5, -4.5), (6, -1)]],
+                   (7.6, -10.8), 'x="-4" y="-12.6" width="7.4" height="4.2" transform="rotate(-18 0 -9)"', (9, -12.2, 2.2))
+             + frame("fb", [[(-3, -7.4), (4.4, -7.4)], [(-3, -7.4), (-5.6, -5), (-5.4, -1)], [(-3, -7.4), (1.4, -5.4), (-1, -1)],
+                            [(4.4, -7.4), (8.4, -5.4), (8, -1)], [(4.4, -7.4), (3, -4), (4.6, -1)]],
+                     (8, -8.4), 'x="-3" y="-12.4" width="7.4" height="4.2"', (9.4, -9.8, 2.2)))
+    sweat = "".join(f'<circle class="sw" cx="6" cy="-14" r="1.1" fill="{t["key"]}" style="animation-delay:{d}s"/>' for d in (0, .6))
+    return (f'<g class="hk"><g class="tl"><circle cx="5" cy="-9" r="27" fill="url(#l)"/>'
+            f'<g class="pw">{walk}</g><g class="pc">{climb}{sweat}</g></g></g>')
+
+
 def ridge(data, mode, mobile):
     t = THEMES[mode]
     weeks = data["weeks"][-26:] if mobile else data["weeks"][-53:]
@@ -416,28 +474,45 @@ def ridge(data, mode, mobile):
     # outline of the week the walker is crossing
     out.append(f'<rect class="wk" x="{-step / 2:.1f}" y="{gy - 1.5:.1f}" width="{step:.1f}" height="{7 * step:.1f}" rx="4" '
                f'fill="none" stroke="{t["warm"]}" stroke-width="1.5"/>')
-    # the walker: one pass over the year, naming each week as it is crossed
-    out.append(f'<g class="hk"><circle cx="7" cy="-8" r="26" fill="url(#l)"/>'
-               f'<g fill="{t["ink"]}"><rect x="-2" y="-17" width="4" height="4"/><rect x="-3" y="-12" width="5" height="6"/>'
-               f'<rect x="-6" y="-12" width="3" height="5" fill="{t["accent"]}"/><rect x="2" y="-11" width="4" height="1.6"/>'
-               f'<rect class="a" x="-3" y="-6" width="2" height="5"/><rect class="b" x="0" y="-6" width="2" height="5"/></g>'
-               f'<rect x="5" y="-10" width="4" height="5" fill="{t["warm"]}"/></g>')
-    dur = n * .8
+    # the climber: one pass over the year, naming each week as it is crossed
+    dur, keys, legs, mids = trek(xs, ys)
+    out.append(climber(t))
     # On a phone the readout sits under the headline so the two never collide.
     ry = 56 if mobile else 34
+    show = []
     for i, (sunday, _) in enumerate(weeks):
         s = f"week of {nice(sunday)}: {totals[i]}"
-        out.append(f'<text x="{24 if mobile else w - 24}" y="{ry}" text-anchor="{"start" if mobile else "end"}" class="rd{" last" if i == n - 1 else ""}" '
-                   f'style="animation-delay:{(i - .5) * .8 * n / (n - 1) if n > 1 else 0:.2f}s">{s}</text>')
-    steps = "".join(f"{100 * i / (n - 1):.2f}%{{transform:translate({x:.1f}px,{y:.1f}px)}}" for i, (x, y) in enumerate(zip(xs, ys)))
+        out.append(f'<text x="{24 if mobile else w - 24}" y="{ry}" text-anchor="{"start" if mobile else "end"}" '
+                   f'class="rd{" last" if i == n - 1 else ""}" style="animation-name:w{i}">{s}</text>')
+        on, off = 100 * (mids[i - 1] if i else 0) / dur, 100 * (mids[i] if i < n - 1 else dur) / dur
+        show.append(f"@keyframes w{i}{{" + (f"0%{{opacity:0}}{on:.2f}%{{opacity:1}}" if i else "0%{opacity:1}")
+                    + (f"{off:.2f}%,to{{opacity:0}}}}" if i < n - 1 else "to{opacity:1}}"))
+    move = "".join(f"{100 * s / dur:.2f}%{{transform:translate({x:.1f}px,{y:.1f}px)}}" for s, x, y in keys)
+    beam = "".join(f"{100 * s / dur:.2f}%{{transform:translateX({x:.1f}px)}}" for s, x, _ in keys)
+    tilt, pose, was = "0%{transform:rotate(0)}", "0%{opacity:0}", False
+    for k, (a, b, angle, climbing) in enumerate(legs):
+        # hands and feet follow the slope on the way up; on the way down he only leans back
+        turn = -angle if climbing else max(-12, min(14, -angle * .3))
+        tilt += f"{100 * (a + .15) / dur:.2f}%,{100 * b / dur:.2f}%{{transform:rotate({turn:.0f}deg)}}"
+        if climbing != was:
+            pose += f"{100 * a / dur:.2f}%{{opacity:{int(climbing)}}}"
+            was = climbing
+        top = legs[k + 1][0] if k + 1 < len(legs) else dur
+        if climbing and top > b:  # stands up while resting on a summit
+            tilt += f"{100 * (b + .2) / dur:.2f}%,{100 * top / dur:.2f}%{{transform:rotate(0)}}"
+            pose += f"{100 * b / dur:.2f}%{{opacity:0}}"
+            was = False
+    walkpose = pose.replace("opacity:0", "opacity:x").replace("opacity:1", "opacity:0").replace("opacity:x", "opacity:1")
     css = (f'text{{font-size:{fs}px}}.b{{font-weight:700}}.in{{fill:{t["ink"]}}}.mu{{fill:{t["mute"]};font-size:11px}}'
-           f'.rd{{fill:{t["warm"]};opacity:0;animation:rd {dur:.1f}s infinite steps(1)}}'
-           f'@keyframes rd{{0%{{opacity:1}}{100 / n:.3f}%{{opacity:0}}}}'
-           f'.hk{{animation:hk {dur:.1f}s infinite linear;transform:translate({xs[-1]:.1f}px,{ys[-1]:.1f}px)}}@keyframes hk{{{steps}}}'
-           f'.wk{{animation:wk {dur:.1f}s infinite linear;transform:translateX({xs[-1]:.1f}px)}}'
-           f'@keyframes wk{{from{{transform:translateX({xs[0]:.1f}px)}}to{{transform:translateX({xs[-1]:.1f}px)}}}}'
-           '.a{animation:st .5s infinite steps(1)}rect.b{animation:st .5s -.25s infinite steps(1)}'
-           '@keyframes st{50%{transform:translate(1px,-1.5px)}}'
+           f'.rd{{fill:{t["warm"]};opacity:0;animation:{dur:.1f}s infinite steps(1)}}{"".join(show)}'
+           f'.hk{{animation:hk {dur:.1f}s infinite linear;transform:translate({xs[-1]:.1f}px,{ys[-1]:.1f}px)}}@keyframes hk{{{move}}}'
+           f'.wk{{animation:wk {dur:.1f}s infinite linear;transform:translateX({xs[-1]:.1f}px)}}@keyframes wk{{{beam}}}'
+           f'.tl{{animation:tl {dur:.1f}s infinite linear}}@keyframes tl{{{tilt}to{{transform:rotate(0)}}}}'
+           f'.pc{{opacity:0;animation:pc {dur:.1f}s infinite steps(1)}}@keyframes pc{{{pose}to{{opacity:0}}}}'
+           f'.pw{{animation:pw {dur:.1f}s infinite steps(1)}}@keyframes pw{{{walkpose}to{{opacity:1}}}}'
+           '.fa{animation:fa .6s infinite steps(1)}.fb{opacity:0;animation:fb .6s infinite steps(1)}'
+           '@keyframes fa{0%{opacity:1}50%,to{opacity:0}}@keyframes fb{0%{opacity:0}50%,to{opacity:1}}'
+           '.sw{opacity:0;animation:sw 1.2s infinite ease-out}@keyframes sw{0%{opacity:1;transform:none}70%,to{opacity:0;transform:translate(-11px,-5px)}}'
            '@media (prefers-reduced-motion:reduce){*{animation:none!important}.last{opacity:1}}')
     return svg(w, h, t, headline, css, "".join(out))
 
