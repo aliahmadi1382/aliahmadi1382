@@ -4,6 +4,7 @@ Run:  python scripts/build.py
 GITHUB_TOKEN is optional locally; the workflow provides it.
 """
 import datetime as dt
+import hashlib
 import html
 import json
 import math
@@ -466,21 +467,25 @@ def button(label, icon, mode, pos, mobile):
     return card.replace(f'<rect x=".5" y=".5" width="{w - 1}"', f'<rect x="{x0 + .5:.1f}" y=".5" width="{bw - 1}"', 1).replace("url(#n)", "url(#s)")
 
 
-def picture(name, alt, width):
-    return (f'<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="{RAW}{name}-dark-mobile.svg">'
-            f'<source media="(max-width: 600px)" srcset="{RAW}{name}-light-mobile.svg">'
-            f'<source media="(prefers-color-scheme: dark)" srcset="{RAW}{name}-dark.svg">'
-            f'<img width="{width}" alt="{alt}" src="{RAW}{name}-light.svg"></picture>')
+def picture(files, name, alt, width):
+    def src(variant):
+        # the address changes with the drawing, so browsers never mix old and new cards
+        file = f"{name}-{variant}.svg"
+        return f"{RAW}{file}?v={hashlib.sha256(files[file].encode()).hexdigest()[:10]}"
+    return (f'<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="{src("dark-mobile")}">'
+            f'<source media="(max-width: 600px)" srcset="{src("light-mobile")}">'
+            f'<source media="(prefers-color-scheme: dark)" srcset="{src("dark")}">'
+            f'<img width="{width}" alt="{alt}" src="{src("light")}"></picture>')
 
 
-def readme():
+def readme(files):
     width = "25%" if len(BUTTONS) == 4 else f"{int(1000 / len(BUTTONS)) / 10}%"
-    links = "".join(f'<a href="{url}">{picture("link-" + slug, label, width)}</a>' for slug, label, _, url in BUTTONS)
+    links = "".join(f'<a href="{url}">{picture(files, "link-" + slug, label, width)}</a>' for slug, label, _, url in BUTTONS)
     return "\n\n".join((
-        picture("hero", "Ali Ahmadi builds Windows and web apps in C#, TypeScript and Python. "
+        picture(files, "hero", "Ali Ahmadi builds Windows and web apps in C#, TypeScript and Python. "
                 "Mount Damavand drawn in text characters, beside live GitHub stats.", "100%"),
         f"<p>{links}</p>",
-        picture("year", "My contributions over the last year, drawn as a mountain ridge above the calendar", "100%"))) + "\n"
+        picture(files, "year", "My contributions over the last year, drawn as a mountain ridge above the calendar", "100%"))) + "\n"
 
 
 def main():
@@ -495,7 +500,7 @@ def main():
     OUT.mkdir(exist_ok=True)
     for name, content in files.items():  # only reached when every fetch succeeded
         (OUT / name).write_text(content, encoding="utf-8", newline="\n")
-    (OUT.parent / "README.md").write_text(readme(), encoding="utf-8", newline="\n")
+    (OUT.parent / "README.md").write_text(readme(files), encoding="utf-8", newline="\n")
     print(f"{len(files)} files, {data['total']:,} contributions, moon: {moon(day)[2]}")
 
 
