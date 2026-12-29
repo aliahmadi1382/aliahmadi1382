@@ -12,6 +12,7 @@ import random
 import re
 import sys
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 # ---------------------------------------------------------------- edit here
@@ -29,29 +30,34 @@ PROJECTS = [
     ("FocusBoard", "Kanban in a single file"),
 ]
 BUTTONS = [
-    ("kill-switch", "Kill Switch", "shield"),
-    ("title-generator", "Title Generator", "tag"),
-    ("repositories", "All repositories", "peaks"),
+    ("kill-switch", "Kill Switch", "shield", f"https://github.com/{USER}/Kill_Switch"),
+    ("title-generator", "Title Generator", "tag", "https://title-generator-nine.vercel.app"),
+    ("repositories", "Repositories", "peaks", f"https://github.com/{USER}?tab=repositories"),
 ]
+TELEGRAM = "Noneologist"  # your username without the @; the button appears once this is set
 # -------------------------------------------------------------------------
 
+if TELEGRAM:
+    BUTTONS.insert(0, ("telegram", "Telegram", "plane", f"https://t.me/{TELEGRAM}"))
+RAW = f"https://raw.githubusercontent.com/{USER}/{USER}/main/assets/"
 OUT = Path(__file__).resolve().parent.parent / "assets"
 TOKEN = os.environ.get("GITHUB_TOKEN", "")
 FONT = "ui-monospace,SFMono-Regular,'Cascadia Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace"
 
+# Electric blue into magenta, taken from the AR avatar. Amber is kept for what is lit: moon, lantern, cursor.
 THEMES = {
     "dark": dict(
-        bg="#0E1630", edge="#26345F", ink="#E4EBF7", mute="#8C9AC0", dots="#3B4A78",
-        key="#F2B441", accent="#4CC9C0", snow="#F3F7FF", snow2="#A9BBE3", rock="#6479B8",
-        rock2="#41528C", hill="#2B7F86", tree="#4CC9C0", orb="#FBE3A6", orb2="#33416F",
-        sky="#B9C7EC", ramp=["#1A2547", "#1F5563", "#2A8088", "#3DAFAA", "#8FF0E2"],
-        ridge="#24346A", glow="#F2B441"),
+        bg="#0C0820", edge="#2B1F57", ink="#F1ECFF", mute="#A096CC", dots="#4A3D80",
+        key="#5CC8FF", accent="#E58BFF", warm="#FFC46B", snow="#FFFFFF", snow2="#C9B8FF",
+        hill="#5B3FC4", tree="#38E1E8", orb="#FFE2A8", orb2="#3A2C6B", sky="#CFC4FF",
+        g1="#2FB4FF", g2="#8B5CFF", g3="#FF4FD8",
+        ramp=["#1B1438", "#40298F", "#7340DB", "#BC5CFA", "#FBC2FF"]),
     "light": dict(
-        bg="#EDF4FA", edge="#C3D3E4", ink="#14213D", mute="#50617F", dots="#A9B9CE",
-        key="#8F5200", accent="#0B6F70", snow="#5E86B8", snow2="#8FAFD3", rock="#34507F",
-        rock2="#6480AB", hill="#2F8F8A", tree="#0B6F70", orb="#D98A00", orb2="#D98A00",
-        sky="#7E9CC0", ramp=["#DCE6F0", "#A5D8D4", "#5DB5B1", "#258C8B", "#0A5457"],
-        ridge="#A9C1DC", glow="#D98A00"),
+        bg="#F8F5FF", edge="#D9CCF7", ink="#1D1240", mute="#655A8C", dots="#BDB0DF",
+        key="#005FB3", accent="#A015B8", warm="#9A4B00", snow="#5B3FD0", snow2="#9C8AE6",
+        hill="#7A5FD6", tree="#007F8C", orb="#F08A00", orb2="#F08A00", sky="#8E82BF",
+        g1="#0077DB", g2="#6D3BEB", g3="#D0189F",
+        ramp=["#E8E1F8", "#CDB4F7", "#A677EE", "#7A35D3", "#430A8A"]),
 }
 
 
@@ -98,8 +104,10 @@ def load():
     repos = json.loads(fetch(f"https://api.github.com/users/{USER}/repos?per_page=100&type=owner"))
     own = [r for r in repos if not r["fork"] and r["name"].lower() != USER.lower()]
     langs = {}
-    for r in own:
-        for name, size in json.loads(fetch(r["languages_url"])).items():
+    with ThreadPoolExecutor(4) as pool:
+        per_repo = list(pool.map(lambda r: json.loads(fetch(r["languages_url"])), own))
+    for sizes in per_repo:
+        for name, size in sizes.items():
             langs[name] = langs.get(name, 0) + size
     try:
         if not TOKEN:
@@ -155,12 +163,18 @@ def run(x, y, s, cls, cw, extra=""):
             f'{html.escape(s)}</text>')
 
 
+def sweep(name, x1, x2, t):
+    return (f'<linearGradient id="{name}" gradientUnits="userSpaceOnUse" x1="{x1:.1f}" y1="0" x2="{x2:.1f}" y2="0">'
+            f'<stop offset="0" stop-color="{t["g1"]}"/><stop offset=".5" stop-color="{t["g2"]}"/>'
+            f'<stop offset="1" stop-color="{t["g3"]}"/></linearGradient>')
+
+
 def svg(w, h, t, title, css, body):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" '
             f'aria-label="{html.escape(title)}"><title>{html.escape(title)}</title><style>'
             f'text{{font-family:{FONT};white-space:pre}}{css}'
             f'</style><rect x=".5" y=".5" width="{w - 1}" height="{h - 1}" rx="10" fill="{t["bg"]}" '
-            f'stroke="{t["edge"]}"/>{body}</svg>\n')
+            f'stroke="url(#n)" stroke-opacity=".7"/><defs>{sweep("n", 0, w, t)}</defs>{body}</svg>\n')
 
 
 # ---------------------------------------------------------------- Damavand
@@ -253,9 +267,10 @@ def art(mode, day, x0, y0, cw, lh):
 
 
 def art_css(t):
-    fills = dict(sn="snow", sd="snow2", rk="rock", rd="rock2", hl="hill", tr="tree", ob="orb", od="orb2",
+    fills = dict(sn="snow", sd="snow2", hl="hill", tr="tree", ob="orb", od="orb2",
                  st="sky", cl="sky", sm="snow2")
     css = "".join(f".{k}{{fill:{t[v]}}}" for k, v in fills.items())
+    css += ".rk,.rd{fill:url(#k)}.rd{fill-opacity:.55}"
     return css + """
 .up{animation:up .5s both ease-out}@keyframes up{from{opacity:.15;transform:translateY(8px)}}
 .st{animation:tw 5s infinite ease-in-out}@keyframes tw{50%{opacity:.2}}
@@ -309,7 +324,9 @@ def hero(data, mode, day, mobile):
         w, ax = 880, 24
         h = int((len(rows) + 2) * lh + 44)
         ix, iy, ay = 880 - 28 - cols * cw, 40, (h - AH * alh) / 2 + 10
-    out = [art(mode, day, ax, ay, acw, alh)]
+    bar = ix + 17 * cw
+    out = [f'<defs>{sweep("k", ax + 6 * acw, ax + 46 * acw, t)}{sweep("b", bar, bar + (cols - 22) * cw * .5, t)}</defs>',
+           art(mode, day, ax, ay, acw, alh)]
     y = iy
     for i, row in enumerate(rows):
         g = ""
@@ -320,7 +337,7 @@ def hero(data, mode, day, mobile):
             g = (run(ix, y, name, "ky", cw)
                  + f'<rect x="{x1:.1f}" y="{y - 8:.1f}" width="{bw:.1f}" height="7" rx="2" fill="{t["ramp"][0]}"/>'
                  + f'<rect class="gr" x="{x1:.1f}" y="{y - 8:.1f}" width="{bw * share:.1f}" height="7" rx="2" '
-                   f'fill="{t["accent"]}" style="transform-origin:{x1:.1f}px 0"/>'
+                   f'fill="url(#b)" style="transform-origin:{x1:.1f}px 0"/>'
                  + run(ix + (cols - len(pct)) * cw, y, pct, "in", cw))
         else:
             c = 0
@@ -332,9 +349,9 @@ def hero(data, mode, day, mobile):
         y += lh
     y += lh * .4
     out.append(run(ix, y, ">", "ky", cw)
-               + f'<rect class="cur" x="{ix + 2 * cw:.1f}" y="{y - 11:.1f}" width="{cw:.1f}" height="14" fill="{t["key"]}"/>')
+               + f'<rect class="cur" x="{ix + 2 * cw:.1f}" y="{y - 11:.1f}" width="{cw:.1f}" height="14" fill="{t["warm"]}"/>')
     css = (f'text{{font-size:{fs}px}}.up text,.st,.sm,.cl{{font-size:{acw / .6:.1f}px}}'
-           f'.nm{{fill:{t["key"]};font-weight:700}}.hd{{fill:{t["accent"]};font-weight:700}}'
+           f'.nm{{fill:{t["warm"]};font-weight:700}}.hd{{fill:{t["accent"]};font-weight:700}}'
            f'.ky{{fill:{t["key"]}}}.in{{fill:{t["ink"]}}}.dt{{fill:{t["dots"]}}}'
            '.ln{animation:ln .3s both}@keyframes ln{from{opacity:.15}}'
            '.gr{animation:gr 1s 1.2s both ease-out}@keyframes gr{from{transform:scaleX(0)}}' + art_css(t))
@@ -362,18 +379,18 @@ def ridge(data, mode, mobile):
     scope = "last 6 months" if mobile else "last year"
     headline = f"{sum(totals) if mobile else data['total']:,} contributions in the {scope}"
     out = [run(24, 34, headline, "in b", cw),
-           f'<defs><clipPath id="m"><path d="{area}"/></clipPath><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">'
-           f'<stop offset="0" stop-color="{t["ridge"]}"/><stop offset="1" stop-color="{t["ridge"]}" stop-opacity=".25"/>'
-           f'</linearGradient><radialGradient id="l"><stop offset="0" stop-color="{t["glow"]}" stop-opacity=".55"/>'
-           f'<stop offset="1" stop-color="{t["glow"]}" stop-opacity="0"/></radialGradient></defs>',
-           f'<path d="{area}" fill="url(#g)"/>']
+           f'<defs><clipPath id="m"><path d="{area}"/></clipPath>{sweep("r", left, w - 24, t)}<linearGradient id="g" x1="0" y1="0" x2="0" y2="1">'
+           f'<stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity=".15"/>'
+           f'</linearGradient><radialGradient id="l"><stop offset="0" stop-color="{t["warm"]}" stop-opacity=".55"/>'
+           f'<stop offset="1" stop-color="{t["warm"]}" stop-opacity="0"/></radialGradient><mask id="f"><path d="{area}" fill="url(#g)"/></mask></defs>',
+           f'<path d="{area}" fill="url(#r)" fill-opacity=".45" mask="url(#f)"/>']
     # contour lines, clipped to the mountain, like a trail map
-    out.append(f'<g clip-path="url(#m)" stroke="{t["rock2"]}" stroke-opacity=".45">'
+    out.append(f'<g clip-path="url(#m)" stroke="url(#r)" stroke-opacity=".35">'
                + "".join(f'<path d="M{left} {y}H{w - 24}"/>' for y in range(foot - 12, foot - tall - 6, -12)) + "</g>")
-    out.append(f'<polyline points="{line}" fill="none" stroke="{t["snow2"]}" stroke-width="2" stroke-linejoin="round"/>')
+    out.append(f'<polyline points="{line}" fill="none" stroke="url(#r)" stroke-width="2.5" stroke-linejoin="round"/>')
     k = totals.index(most)
     side = "end" if xs[k] > w / 2 else "start"
-    out.append(f'<circle cx="{xs[k]:.1f}" cy="{ys[k]:.1f}" r="4" fill="{t["key"]}" stroke="{t["bg"]}" stroke-width="2"/>'
+    out.append(f'<circle cx="{xs[k]:.1f}" cy="{ys[k]:.1f}" r="4" fill="{t["warm"]}" stroke="{t["bg"]}" stroke-width="2"/>'
                f'<text x="{xs[k] + (-10 if side == "end" else 10):.1f}" y="{ys[k] + 2:.1f}" text-anchor="{side}" class="mu">'
                f'summit: {most} in a week</text>')
     # calendar
@@ -397,13 +414,13 @@ def ridge(data, mode, mobile):
                + "".join(f'<rect x="{lx + i * 15}" y="{ly}" width="12" height="12" rx="2.5" fill="{c}"/>' for i, c in enumerate(t["ramp"])))
     # outline of the week the walker is crossing
     out.append(f'<rect class="wk" x="{-step / 2:.1f}" y="{gy - 1.5:.1f}" width="{step:.1f}" height="{7 * step:.1f}" rx="4" '
-               f'fill="none" stroke="{t["key"]}" stroke-width="1.5"/>')
+               f'fill="none" stroke="{t["warm"]}" stroke-width="1.5"/>')
     # the walker: one pass over the year, naming each week as it is crossed
     out.append(f'<g class="hk"><circle cx="7" cy="-8" r="26" fill="url(#l)"/>'
                f'<g fill="{t["ink"]}"><rect x="-2" y="-17" width="4" height="4"/><rect x="-3" y="-12" width="5" height="6"/>'
                f'<rect x="-6" y="-12" width="3" height="5" fill="{t["accent"]}"/><rect x="2" y="-11" width="4" height="1.6"/>'
                f'<rect class="a" x="-3" y="-6" width="2" height="5"/><rect class="b" x="0" y="-6" width="2" height="5"/></g>'
-               f'<rect x="5" y="-10" width="4" height="5" fill="{t["glow"]}"/></g>')
+               f'<rect x="5" y="-10" width="4" height="5" fill="{t["warm"]}"/></g>')
     dur = n * .8
     # On a phone the readout sits under the headline so the two never collide.
     ry = 56 if mobile else 34
@@ -413,7 +430,7 @@ def ridge(data, mode, mobile):
                    f'style="animation-delay:{(i - .5) * .8 * n / (n - 1) if n > 1 else 0:.2f}s">{s}</text>')
     steps = "".join(f"{100 * i / (n - 1):.2f}%{{transform:translate({x:.1f}px,{y:.1f}px)}}" for i, (x, y) in enumerate(zip(xs, ys)))
     css = (f'text{{font-size:{fs}px}}.b{{font-weight:700}}.in{{fill:{t["ink"]}}}.mu{{fill:{t["mute"]};font-size:11px}}'
-           f'.rd{{fill:{t["key"]};opacity:0;animation:rd {dur:.1f}s infinite steps(1)}}'
+           f'.rd{{fill:{t["warm"]};opacity:0;animation:rd {dur:.1f}s infinite steps(1)}}'
            f'@keyframes rd{{0%{{opacity:1}}{100 / n:.3f}%{{opacity:0}}}}'
            f'.hk{{animation:hk {dur:.1f}s infinite linear;transform:translate({xs[-1]:.1f}px,{ys[-1]:.1f}px)}}@keyframes hk{{{steps}}}'
            f'.wk{{animation:wk {dur:.1f}s infinite linear;transform:translateX({xs[-1]:.1f}px)}}'
@@ -428,22 +445,42 @@ def ridge(data, mode, mobile):
 ICONS = {
     "shield": ["1111111", "1000001", "1011101", "1001001", "1001001", "0100010", "0011100"],
     "tag": ["1111000", "1000100", "1010010", "1000001", "0100010", "0010100", "0001000"],
+    "plane": ["0000011", "0001101", "0110001", "1000110", "0111010", "0001010", "0000100"],
     "peaks": ["0000000", "0001000", "0011100", "0010110", "0110011", "1100001", "1111111"],
 }
 
 
 def button(label, icon, mode, pos, mobile):
-    """The gaps live inside the images, so three 33.3% buttons line up with the cards."""
-    t = THEMES[mode]
-    w, h, gap, cw = (156, 68, 6, 8.4) if mobile else (293, 52, 8, 8.4)
-    x0, bw = pos * gap / 2, w - gap
+    """The gaps live inside the images, so the row lines up with the cards."""
+    t, n = THEMES[mode], len(BUTTONS)
+    fs = (11 if n > 3 else 14) if mobile else 14
+    w, h, gap, cw = (468 // n, 68, 6, fs * .6) if mobile else (880 // n, 52, 8, fs * .6)
+    x0, bw = pos * gap / (n - 1), w - gap
     ix, iy = (x0 + (bw - 21) / 2, 13) if mobile else (x0 + (bw - 33 - len(label) * cw) / 2, 15.5)
     tx, ty = (x0 + (bw - len(label) * cw) / 2, 54) if mobile else (ix + 33, 31)
     px = "".join(f'<rect x="{ix + c * 3:.1f}" y="{iy + r * 3}" width="3" height="3"/>'
                  for r, row in enumerate(ICONS[icon]) for c, on in enumerate(row) if on == "1")
-    body = f'<g fill="{t["accent"]}">{px}</g>' + run(tx, ty, label, "in", cw)
-    card = svg(w, h, t, label, f'text{{font-size:14px}}.in{{fill:{t["ink"]}}}', body)
-    return card.replace(f'<rect x=".5" y=".5" width="{w - 1}"', f'<rect x="{x0 + .5}" y=".5" width="{bw - 1}"', 1)
+    # each button carries its own slice of the blue-to-magenta sweep
+    body = f'<defs>{sweep("s", -pos * w, (n - pos) * w, t)}</defs><g fill="url(#s)">{px}</g>' + run(tx, ty, label, "in", cw)
+    card = svg(w, h, t, label, f'text{{font-size:{fs}px}}.in{{fill:{t["ink"]}}}', body)
+    return card.replace(f'<rect x=".5" y=".5" width="{w - 1}"', f'<rect x="{x0 + .5:.1f}" y=".5" width="{bw - 1}"', 1).replace("url(#n)", "url(#s)")
+
+
+def picture(name, alt, width):
+    return (f'<picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="{RAW}{name}-dark-mobile.svg">'
+            f'<source media="(max-width: 600px)" srcset="{RAW}{name}-light-mobile.svg">'
+            f'<source media="(prefers-color-scheme: dark)" srcset="{RAW}{name}-dark.svg">'
+            f'<img width="{width}" alt="{alt}" src="{RAW}{name}-light.svg"></picture>')
+
+
+def readme():
+    width = "25%" if len(BUTTONS) == 4 else f"{int(1000 / len(BUTTONS)) / 10}%"
+    links = "".join(f'<a href="{url}">{picture("link-" + slug, label, width)}</a>' for slug, label, _, url in BUTTONS)
+    return "\n\n".join((
+        picture("hero", "Ali Ahmadi builds Windows and web apps in C#, TypeScript and Python. "
+                "Mount Damavand drawn in text characters, beside live GitHub stats.", "100%"),
+        f"<p>{links}</p>",
+        picture("year", "My contributions over the last year, drawn as a mountain ridge above the calendar", "100%"))) + "\n"
 
 
 def main():
@@ -453,11 +490,12 @@ def main():
         for size in ("", "-mobile"):
             files[f"hero-{mode}{size}.svg"] = hero(data, mode, day, bool(size))
             files[f"year-{mode}{size}.svg"] = ridge(data, mode, bool(size))
-            for pos, (slug, label, icon) in enumerate(BUTTONS):
+            for pos, (slug, label, icon, _) in enumerate(BUTTONS):
                 files[f"link-{slug}-{mode}{size}.svg"] = button(label, icon, mode, pos, bool(size))
     OUT.mkdir(exist_ok=True)
     for name, content in files.items():  # only reached when every fetch succeeded
         (OUT / name).write_text(content, encoding="utf-8", newline="\n")
+    (OUT.parent / "README.md").write_text(readme(), encoding="utf-8", newline="\n")
     print(f"{len(files)} files, {data['total']:,} contributions, moon: {moon(day)[2]}")
 
 
